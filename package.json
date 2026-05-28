@@ -1,0 +1,28 @@
+{
+  "name": "teavision-cms",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "sanity dev",
+    "start": "sanity start",
+    "build": "sanity build",
+    "deploy": "sanity deploy",
+    "schema:validate": "sanity schema validate",
+    "migrate:blog": "tsx scripts/migrate-shopify-blog-to-sanity.ts"
+  },
+  "dependencies": {
+    "@sanity/client": "^7.22.1",
+    "@sanity/vision": "^5.27.0",
+    "htmlparser2": "^10.0.0",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "sanity": "^5.27.0",
+    "styled-components": "^6.1.19"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "tsx": "^4.21.0",
+    "typescript": "^5"
+  }
+}
