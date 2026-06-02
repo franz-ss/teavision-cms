@@ -6,6 +6,7 @@ import { blockContent } from "./objects/block-content";
 import { imageWithAlt } from "./objects/image-with-alt";
 import { legacyComment } from "./objects/legacy-comment";
 import { seo } from "./objects/seo";
+import { table } from "./objects/table";
 
 export const schemaTypes = [
   blog,
@@ -14,6 +15,7 @@ export const schemaTypes = [
   category,
   blockContent,
   imageWithAlt,
+  table,
   legacyComment,
   seo,
 ];

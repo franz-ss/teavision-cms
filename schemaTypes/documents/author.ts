@@ -1,9 +1,12 @@
 import { defineField, defineType } from "sanity";
 
+import { typeIcons } from "../type-icons";
+
 export const author = defineType({
   name: "author",
   title: "Author",
   type: "document",
+  icon: typeIcons.author,
   fields: [
     defineField({
       name: "name",

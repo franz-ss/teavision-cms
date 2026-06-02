@@ -1,9 +1,12 @@
 import { defineArrayMember, defineField, defineType } from "sanity";
 
+import { typeIcons } from "../type-icons";
+
 export const blogPost = defineType({
   name: "blogPost",
   title: "Blog post",
   type: "document",
+  icon: typeIcons.blogPost,
   fields: [
     defineField({
       name: "blog",
@@ -110,8 +113,18 @@ export const blogPost = defineType({
   preview: {
     select: {
       title: "title",
-      subtitle: "publishedAt",
+      slug: "slug.current",
+      publishedAt: "publishedAt",
       media: "featuredImage.image",
+    },
+    prepare({ title, slug, publishedAt, media }) {
+      const subtitle = [slug, publishedAt].filter(Boolean).join(" - ");
+
+      return {
+        title,
+        subtitle: subtitle || undefined,
+        media,
+      };
     },
   },
 });

@@ -1,9 +1,12 @@
 import { defineField, defineType } from "sanity";
 
+import { typeIcons } from "../type-icons";
+
 export const category = defineType({
   name: "category",
   title: "Category",
   type: "document",
+  icon: typeIcons.category,
   fields: [
     defineField({
       name: "title",

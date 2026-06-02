@@ -1,5 +1,7 @@
 import { defineField, defineType } from "sanity";
 
+import { typeIcons } from "../type-icons";
+
 function isSiteRelativeBlogPath(value: unknown): true | string {
   if (value === undefined || value === null || value === "") return true;
   if (typeof value !== "string") return "Canonical path must be text.";
@@ -12,6 +14,7 @@ export const seo = defineType({
   name: "seo",
   title: "SEO",
   type: "object",
+  icon: typeIcons.seo,
   fields: [
     defineField({
       name: "metaTitle",

@@ -1,9 +1,12 @@
 import { defineField, defineType } from "sanity";
 
+import { typeIcons } from "../type-icons";
+
 export const imageWithAlt = defineType({
   name: "imageWithAlt",
   title: "Image",
   type: "object",
+  icon: typeIcons.imageWithAlt,
   fields: [
     defineField({
       name: "image",

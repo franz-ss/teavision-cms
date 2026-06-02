@@ -1,5 +1,7 @@
 import { defineArrayMember, defineField, defineType } from "sanity";
 
+import { typeIcons } from "../type-icons";
+
 function isSafeLink(value: unknown): true | string {
   if (typeof value !== "string" || value.trim().length === 0) {
     return "Link URL is required.";
@@ -20,14 +22,18 @@ export const blockContent = defineType({
   name: "blockContent",
   title: "Block content",
   type: "array",
+  icon: typeIcons.blockContent,
   of: [
     defineArrayMember({
       type: "block",
       styles: [
         { title: "Normal", value: "normal" },
+        { title: "Heading 1", value: "h1" },
         { title: "Heading 2", value: "h2" },
         { title: "Heading 3", value: "h3" },
         { title: "Heading 4", value: "h4" },
+        { title: "Heading 5", value: "h5" },
+        { title: "Heading 6", value: "h6" },
         { title: "Quote", value: "blockquote" },
       ],
       lists: [
@@ -65,6 +71,9 @@ export const blockContent = defineType({
     }),
     defineArrayMember({
       type: "imageWithAlt",
+    }),
+    defineArrayMember({
+      type: "table",
     }),
     defineArrayMember({
       name: "callout",

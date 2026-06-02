@@ -1,9 +1,12 @@
 import { defineArrayMember, defineField, defineType } from "sanity";
 
+import { typeIcons } from "../type-icons";
+
 export const blog = defineType({
   name: "blog",
   title: "Blog",
   type: "document",
+  icon: typeIcons.blog,
   fields: [
     defineField({
       name: "title",
