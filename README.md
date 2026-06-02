@@ -30,6 +30,11 @@ images to Sanity, creates author/category documents, converts basic HTML
 structure to Portable Text, and preserves original Shopify HTML plus approved
 legacy comments on each post for audit and manual cleanup.
 
+`--execute` requires write access to the configured Sanity project. Either set
+`SANITY_API_WRITE_TOKEN` in `.env.local`, or run with
+`sanity exec --with-user-token` while logged in as a member of the project.
+The explicit `--execute` flag is always required for writes.
+
 ## Storefront Webhook
 
 Configure a Sanity webhook to call:
