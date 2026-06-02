@@ -1,8 +1,27 @@
+import { pathToFileURL } from "node:url";
+
+import {
+  htmlToBlocks,
+  type DeserializerRule,
+  type PortableTextBlock,
+} from "@portabletext/block-tools";
 import { createClient, type SanityClient } from "@sanity/client";
+import { Schema } from "@sanity/schema";
 import { DomUtils, parseDOM } from "htmlparser2";
+import { JSDOM } from "jsdom";
+
+import { blockContent } from "../schemaTypes/objects/block-content";
+import { imageWithAlt } from "../schemaTypes/objects/image-with-alt";
+import { table } from "../schemaTypes/objects/table";
+import {
+  getBlogHandle,
+  loadMigrationEnv,
+  getSanityWriteToken,
+  requireEnv,
+  shouldExecute,
+} from "./migrate-shopify-blog/config";
 
 const SHOPIFY_API_VERSION = "2026-04";
-const DEFAULT_BLOG_HANDLE = "teavision-blogs";
 const DEFAULT_BLOG_DESCRIPTION =
   "Expert insights on bulk tea purchasing, supplier guides, and cost-effective solutions for Australian businesses.";
 
@@ -67,31 +86,6 @@ type ShopifyResponse<T> = {
   errors?: Array<{ message: string }>;
 };
 
-type HtmlNode = {
-  type?: string;
-  name?: string;
-  data?: string;
-  attribs?: Record<string, string | undefined>;
-  children?: HtmlNode[];
-};
-
-type PortableSpan = {
-  _type: "span";
-  _key: string;
-  text: string;
-  marks: string[];
-};
-
-type PortableBlock = {
-  _type: "block";
-  _key: string;
-  style: "normal" | "h2" | "h3" | "h4" | "blockquote";
-  markDefs: [];
-  children: PortableSpan[];
-  listItem?: "bullet" | "number";
-  level?: number;
-};
-
 type SanityReference = {
   _type: "reference";
   _ref: string;
@@ -107,11 +101,45 @@ type SanityImageValue = {
   };
 };
 
-type BodyBlock = PortableBlock | SanityImageValue;
+type TableValue = {
+  _type: "table";
+  _key?: string;
+  rows: Array<{
+    _type: "tableRow";
+    cells: TableCellValue[];
+  }>;
+};
+
+type TableCellValue = {
+  _type: "tableCell";
+  text?: string;
+  image?: {
+    _type: "image";
+    asset: SanityReference;
+  };
+  alt?: string;
+  sourceUrl?: string;
+};
+
+type BodyBlock = PortableTextBlock | SanityImageValue | TableValue;
 
 type SanityDocumentInput = Record<string, unknown> & {
   _id: string;
   _type: string;
+};
+
+type MigrationLogger = Pick<typeof console, "log" | "table">;
+
+type RunMigrationOptions = {
+  argv?: readonly string[];
+  env?: NodeJS.ProcessEnv;
+  logger?: MigrationLogger;
+  fetchBlog?: typeof fetchShopifyBlog;
+  getClient?: (env: NodeJS.ProcessEnv) => SanityClient;
+  writeDocument?: typeof createOrReplace;
+  convertHtml?: typeof htmlToPortableText;
+  buildImage?: typeof imageWithAltFromShopify;
+  now?: () => Date;
 };
 
 const BLOG_ARTICLES_QUERY = `
@@ -166,19 +194,11 @@ const BLOG_ARTICLES_QUERY = `
   }
 `;
 
-function getArgValue(name: string, fallback: string): string {
-  const index = process.argv.indexOf(name);
-  if (index === -1) return fallback;
-
-  return process.argv[index + 1] ?? fallback;
-}
-
-function requireEnv(name: string): string {
-  const value = process.env[name]?.trim();
-  if (!value) throw new Error(`Missing environment variable: ${name}`);
-
-  return value;
-}
+const migrationSchema = Schema.compile({
+  name: "teavisionBlogMigration",
+  types: [imageWithAlt, table, blockContent],
+});
+const blockContentType = migrationSchema.get("blockContent");
 
 function slugify(value: string): string {
   return value
@@ -191,61 +211,6 @@ function slugify(value: string): string {
 
 function documentId(prefix: string, value: string): string {
   return `${prefix}.${slugify(value) || "untitled"}`;
-}
-
-function createSpan(text: string, key: string): PortableSpan {
-  return {
-    _type: "span",
-    _key: key,
-    text,
-    marks: [],
-  };
-}
-
-function createTextBlock({
-  key,
-  listItem,
-  style,
-  text,
-}: {
-  key: string;
-  listItem?: "bullet" | "number";
-  style: PortableBlock["style"];
-  text: string;
-}): PortableBlock {
-  return {
-    _type: "block",
-    _key: key,
-    style,
-    markDefs: [],
-    children: [createSpan(text, `${key}-span`)],
-    ...(listItem ? { listItem, level: 1 } : {}),
-  };
-}
-
-function blockStyleFromName(name: string): PortableBlock["style"] {
-  switch (name) {
-    case "h2":
-    case "h3":
-    case "h4":
-    case "blockquote":
-      return name;
-    default:
-      return "normal";
-  }
-}
-
-function textFromNodes(nodes: HtmlNode[] | undefined): string {
-  if (!nodes) return "";
-
-  return nodes
-    .map((node) => {
-      if (node.type === "text") return node.data ?? "";
-      return textFromNodes(node.children);
-    })
-    .join(" ")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 function plainTextFromHtml(html: string): string {
@@ -321,12 +286,21 @@ async function fetchShopifyBlog(blogHandle: string): Promise<{
   return { blog, articles };
 }
 
-function getSanityClient(): SanityClient {
+function getSanityWriteClient(env: NodeJS.ProcessEnv = process.env): SanityClient {
+  const token = getSanityWriteToken(env);
+  const apiVersion = env.SANITY_STUDIO_API_VERSION ?? "2026-05-28";
+
+  if (!token) {
+    throw new Error(
+      "Missing Sanity write token. Set SANITY_API_WRITE_TOKEN, or run the import with `sanity exec --with-user-token` so SANITY_AUTH_TOKEN is available.",
+    );
+  }
+
   return createClient({
-    projectId: requireEnv("SANITY_STUDIO_PROJECT_ID"),
-    dataset: requireEnv("SANITY_STUDIO_DATASET"),
-    apiVersion: process.env.SANITY_STUDIO_API_VERSION ?? "2026-05-28",
-    token: requireEnv("SANITY_API_WRITE_TOKEN"),
+    projectId: requireEnv("SANITY_STUDIO_PROJECT_ID", env),
+    dataset: requireEnv("SANITY_STUDIO_DATASET", env),
+    apiVersion,
+    token,
     useCdn: false,
   });
 }
@@ -343,7 +317,13 @@ async function uploadImageAsset(
   const pathname = new URL(image.url).pathname;
   const filename = pathname.split("/").filter(Boolean).pop() ?? "shopify-image";
   const buffer = Buffer.from(await response.arrayBuffer());
-  const asset = await client.assets.upload("image", buffer, { filename });
+  let asset: { _id: string };
+  try {
+    asset = await client.assets.upload("image", buffer, { filename });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Image upload failed for ${filename}: ${message}`);
+  }
 
   return {
     _type: "reference",
@@ -368,114 +348,168 @@ async function imageWithAltFromShopify(
   };
 }
 
+function getElementName(node: Node): string | null {
+  if (node.nodeType !== 1) return null;
+
+  return (node as Element).tagName.toLowerCase();
+}
+
+function textFromElement(element: Element): string {
+  return (element.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
+function tableCellFromElement(
+  element: Element,
+  imageAssets: Map<string, SanityReference>,
+): TableCellValue | null {
+  const text = textFromElement(element);
+  const image = element.querySelector("img");
+  const src = image?.getAttribute("src")?.trim();
+  const sourceUrl = src ? normalizeImageUrl(src) : undefined;
+  const asset = sourceUrl ? imageAssets.get(sourceUrl) : undefined;
+  const cell: TableCellValue = { _type: "tableCell" };
+
+  if (text) cell.text = text;
+  if (asset) {
+    cell.image = {
+      _type: "image",
+      asset,
+    };
+  }
+  if (image?.getAttribute("alt")) cell.alt = image.getAttribute("alt") ?? undefined;
+  if (sourceUrl) cell.sourceUrl = sourceUrl;
+
+  return cell.text || cell.image || cell.sourceUrl ? cell : null;
+}
+
+function tableFromElement(
+  element: Element,
+  imageAssets: Map<string, SanityReference>,
+): TableValue | undefined {
+  const rows = Array.from(element.querySelectorAll("tr"))
+    .map((row) => {
+      const cells = Array.from(row.querySelectorAll("th,td"))
+        .map((cell) => tableCellFromElement(cell, imageAssets))
+        .filter((cell): cell is TableCellValue => Boolean(cell));
+
+      return cells.length > 0 ? { _type: "tableRow" as const, cells } : null;
+    })
+    .filter((row): row is { _type: "tableRow"; cells: TableCellValue[] } =>
+      Boolean(row),
+    );
+
+  return rows.length > 0 ? { _type: "table", rows } : undefined;
+}
+
+function normalizeImageUrl(src: string): string {
+  return new URL(src, "https://www.teavision.com.au").toString();
+}
+
+function collectImageSources(html: string): Array<{ altText: string | null; url: string }> {
+  const document = new JSDOM(html).window.document;
+
+  return Array.from(document.querySelectorAll("img"))
+    .map((image) => {
+      const src = image.getAttribute("src")?.trim();
+      if (!src) return null;
+
+      return {
+        altText: image.getAttribute("alt"),
+        url: normalizeImageUrl(src),
+      };
+    })
+    .filter((image): image is { altText: string | null; url: string } =>
+      Boolean(image),
+    );
+}
+
+async function uploadInlineImages(
+  html: string,
+  client?: SanityClient,
+): Promise<Map<string, SanityReference>> {
+  const imageAssets = new Map<string, SanityReference>();
+  if (!client) return imageAssets;
+
+  for (const image of collectImageSources(html)) {
+    if (imageAssets.has(image.url)) continue;
+
+    try {
+      imageAssets.set(image.url, await uploadImageAsset(client, image));
+    } catch {
+      // Some legacy Shopify inline images are already gone from the CDN.
+      // Keep importing the article body and omit only that unavailable image.
+    }
+  }
+
+  return imageAssets;
+}
+
+function createFallbackBlock(text: string): PortableTextBlock {
+  return {
+    _type: "block",
+    _key: "block-fallback",
+    style: "normal",
+    markDefs: [],
+    children: [
+      {
+        _type: "span",
+        _key: "block-fallback-span",
+        text,
+        marks: [],
+      },
+    ],
+  };
+}
+
+function createHtmlRules(imageAssets: Map<string, SanityReference>): DeserializerRule[] {
+  return [
+    {
+      deserialize(node) {
+        const name = getElementName(node);
+        if (name === "script") return [];
+        if (name !== "table") return undefined;
+
+        return tableFromElement(node as Element, imageAssets);
+      },
+    },
+  ];
+}
+
 async function htmlToPortableText(
   html: string,
   client?: SanityClient,
 ): Promise<BodyBlock[]> {
-  const nodes = parseDOM(html, { decodeEntities: true }) as HtmlNode[];
-  const blocks: BodyBlock[] = [];
-  let counter = 0;
+  const imageAssets = await uploadInlineImages(html, client);
+  let keyIndex = 0;
+  const blocks = htmlToBlocks(html, blockContentType, {
+    keyGenerator: () => `migrated-${keyIndex++}`,
+    parseHtml: (value) => new JSDOM(value).window.document,
+    rules: createHtmlRules(imageAssets),
+    matchers: {
+      image: ({ context, props }) => {
+        const src = props.src?.trim();
+        if (!src) return undefined;
 
-  async function visit(nodeList: HtmlNode[] | undefined): Promise<void> {
-    if (!nodeList) return;
+        const asset = imageAssets.get(normalizeImageUrl(src));
+        if (!asset) return undefined;
 
-    for (const node of nodeList) {
-      const name = node.name?.toLowerCase();
-
-      if (node.type === "text") {
-        const text = node.data?.replace(/\s+/g, " ").trim();
-        if (text) {
-          counter += 1;
-          blocks.push(
-            createTextBlock({
-              key: `block-${counter}`,
-              style: "normal",
-              text,
-            }),
-          );
-        }
-        continue;
-      }
-
-      if (name === "img" && client) {
-        const src = node.attribs?.src;
-        if (src) {
-          counter += 1;
-          const asset = await uploadImageAsset(client, {
-            url: src,
-            altText: node.attribs?.alt ?? null,
-          });
-          blocks.push({
-            _type: "imageWithAlt",
-            _key: `image-${counter}`,
-            alt: node.attribs?.alt,
-            image: {
-              _type: "image",
-              asset,
-            },
-          });
-        }
-        continue;
-      }
-
-      if (name === "ul" || name === "ol") {
-        const listItem = name === "ul" ? "bullet" : "number";
-        for (const child of node.children ?? []) {
-          if (child.name?.toLowerCase() !== "li") continue;
-
-          const text = textFromNodes(child.children);
-          if (!text) continue;
-
-          counter += 1;
-          blocks.push(
-            createTextBlock({
-              key: `block-${counter}`,
-              listItem,
-              style: "normal",
-              text,
-            }),
-          );
-        }
-        continue;
-      }
-
-      if (
-        name === "p" ||
-        name === "h2" ||
-        name === "h3" ||
-        name === "h4" ||
-        name === "blockquote"
-      ) {
-        const text = textFromNodes(node.children);
-        if (!text) continue;
-
-        counter += 1;
-        blocks.push(
-          createTextBlock({
-            key: `block-${counter}`,
-            style: blockStyleFromName(name),
-            text,
-          }),
-        );
-        continue;
-      }
-
-      await visit(node.children);
-    }
-  }
-
-  await visit(nodes);
+        return {
+          _type: "imageWithAlt",
+          _key: context.keyGenerator(),
+          alt: props.alt?.trim() || "Article image",
+          image: {
+            _type: "image",
+            asset,
+          },
+        };
+      },
+    },
+  }) as BodyBlock[];
 
   if (blocks.length > 0) return blocks;
 
   const fallback = plainTextFromHtml(html);
-  return [
-    createTextBlock({
-      key: "block-fallback",
-      style: "normal",
-      text: fallback || "Migrated Shopify article body.",
-    }),
-  ];
+  return [createFallbackBlock(fallback || "Migrated Shopify article body.")];
 }
 
 function legacyComments(article: ShopifyArticle) {
@@ -495,17 +529,27 @@ async function createOrReplace(
   await client.createOrReplace(document);
 }
 
-async function main() {
-  const execute = process.argv.includes("--execute");
-  const blogHandle = getArgValue("--blog", DEFAULT_BLOG_HANDLE);
-  const { blog, articles } = await fetchShopifyBlog(blogHandle);
+export async function runMigration({
+  argv = process.argv,
+  env = process.env,
+  logger = console,
+  fetchBlog = fetchShopifyBlog,
+  getClient = getSanityWriteClient,
+  writeDocument = createOrReplace,
+  convertHtml = htmlToPortableText,
+  buildImage = imageWithAltFromShopify,
+  now = () => new Date(),
+}: RunMigrationOptions = {}): Promise<void> {
+  const execute = shouldExecute(argv);
+  const blogHandle = getBlogHandle(env, argv);
+  const { blog, articles } = await fetchBlog(blogHandle);
 
-  console.log(
+  logger.log(
     `${execute ? "Importing" : "Dry run"} ${articles.length} articles from ${blog.handle}`,
   );
 
   if (!execute) {
-    console.table(
+    logger.table(
       articles.map((article) => ({
         handle: article.handle,
         title: article.title,
@@ -514,14 +558,14 @@ async function main() {
         hasImage: Boolean(article.image),
       })),
     );
-    console.log("Run with --execute to write documents and upload images.");
+    logger.log("Run with --execute to write documents and upload images.");
     return;
   }
 
-  const client = getSanityClient();
+  const client = getClient(env);
   const blogId = documentId("blog", blog.handle);
 
-  await createOrReplace(client, {
+  await writeDocument(client, {
     _id: blogId,
     _type: "blog",
     title: blog.title,
@@ -544,7 +588,7 @@ async function main() {
   );
 
   for (const authorName of authors) {
-    await createOrReplace(client, {
+    await writeDocument(client, {
       _id: documentId("author", authorName),
       _type: "author",
       name: authorName,
@@ -553,7 +597,7 @@ async function main() {
   }
 
   for (const tag of tags) {
-    await createOrReplace(client, {
+    await writeDocument(client, {
       _id: documentId("category", tag),
       _type: "category",
       title: tag,
@@ -562,59 +606,67 @@ async function main() {
   }
 
   for (const article of articles) {
-    const authorName = article.authorV2?.name?.trim();
-    const body = await htmlToPortableText(article.contentHtml, client);
-    const featuredImage = await imageWithAltFromShopify(client, article.image);
-    const excerpt =
-      article.excerpt?.trim() ||
-      plainTextFromHtml(article.contentHtml).slice(0, 220);
+    try {
+      const authorName = article.authorV2?.name?.trim();
+      const body = await convertHtml(article.contentHtml, client);
+      const featuredImage = await buildImage(client, article.image);
+      const excerpt =
+        article.excerpt?.trim() ||
+        plainTextFromHtml(article.contentHtml).slice(0, 220);
 
-    await createOrReplace(client, {
-      _id: documentId("blogPost", article.handle),
-      _type: "blogPost",
-      blog: { _type: "reference", _ref: blogId },
-      title: article.title,
-      slug: { _type: "slug", current: article.handle },
-      excerpt,
-      ...(featuredImage ? { featuredImage } : {}),
-      ...(authorName
-        ? {
-            author: {
-              _type: "reference",
-              _ref: documentId("author", authorName),
-            },
-          }
-        : {}),
-      categories: article.tags.map((tag) => ({
-        _type: "reference",
-        _key: slugify(tag),
-        _ref: documentId("category", tag),
-      })),
-      tags: article.tags,
-      publishedAt: article.publishedAt,
-      body,
-      seo: {
-        _type: "seo",
-        metaTitle: article.seo?.title ?? article.title,
-        metaDescription: article.seo?.description ?? excerpt,
-      },
-      legacyComments: legacyComments(article),
-      legacy: {
-        shopifyArticleId: article.id,
-        blogHandle: blog.handle,
-        articleHandle: article.handle,
-        sourceUrl: `${process.env.NEXT_PUBLIC_SITE_URL ?? "https://teavision.com.au"}/blogs/${blog.handle}/${article.handle}`,
-        importedAt: new Date().toISOString(),
-        contentHtml: article.contentHtml,
-      },
-    });
+      await writeDocument(client, {
+        _id: documentId("blogPost", article.handle),
+        _type: "blogPost",
+        blog: { _type: "reference", _ref: blogId },
+        title: article.title,
+        slug: { _type: "slug", current: article.handle },
+        excerpt,
+        ...(featuredImage ? { featuredImage } : {}),
+        ...(authorName
+          ? {
+              author: {
+                _type: "reference",
+                _ref: documentId("author", authorName),
+              },
+            }
+          : {}),
+        categories: article.tags.map((tag) => ({
+          _type: "reference",
+          _key: slugify(tag),
+          _ref: documentId("category", tag),
+        })),
+        tags: article.tags,
+        publishedAt: article.publishedAt,
+        body,
+        seo: {
+          _type: "seo",
+          metaTitle: article.seo?.title ?? article.title,
+          metaDescription: article.seo?.description ?? excerpt,
+        },
+        legacyComments: legacyComments(article),
+        legacy: {
+          shopifyArticleId: article.id,
+          blogHandle: blog.handle,
+          articleHandle: article.handle,
+          sourceUrl: `${env.NEXT_PUBLIC_SITE_URL ?? "https://teavision.com.au"}/blogs/${blog.handle}/${article.handle}`,
+          importedAt: now().toISOString(),
+          contentHtml: article.contentHtml,
+        },
+      });
 
-    console.log(`Imported ${article.handle}`);
+      logger.log(`Imported ${article.handle}`);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`Failed to import ${article.handle}: ${message}`);
+    }
   }
 }
 
-main().catch((error: unknown) => {
-  const message = error instanceof Error ? error.message : String(error);
-  console.error(message);
-  process.exitCode = 1;
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  loadMigrationEnv();
+  runMigration().catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(message);
+    process.exitCode = 1;
+  });
+}

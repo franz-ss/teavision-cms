@@ -9,19 +9,24 @@
     "build": "sanity build",
     "deploy": "sanity deploy",
     "schema:validate": "sanity schema validate",
+    "test": "node --import tsx --test scripts/migrate-shopify-blog/config.test.ts scripts/migrate-shopify-blog-to-sanity.test.ts schemaTypes/schemaTypes.test.ts",
     "migrate:blog": "tsx scripts/migrate-shopify-blog-to-sanity.ts"
   },
   "dependencies": {
+    "@portabletext/block-tools": "^5.1.2",
     "@sanity/client": "^7.22.1",
     "@sanity/icons": "^3.7.4",
+    "@sanity/schema": "^5.28.0",
     "@sanity/vision": "^5.27.0",
     "htmlparser2": "^10.0.0",
+    "jsdom": "^29.1.1",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
-    "sanity": "^5.27.0",
+    "sanity": "^5.28.0",
     "styled-components": "^6.1.19"
   },
   "devDependencies": {
+    "@types/jsdom": "^28.0.3",
     "@types/node": "^20",
     "tsx": "^4.21.0",
     "typescript": "^5"
