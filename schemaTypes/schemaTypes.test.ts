@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { homePage } from "./documents/home-page";
 import { blogPost } from "./documents/blog-post";
 import { schemaTypes } from "./index";
+import { isSiteRelativeContentPath } from "./objects/seo";
 
 const schemaTypeByName = new Map(
   schemaTypes.map((schemaType) => [schemaType.name, schemaType]),
@@ -12,6 +14,7 @@ test("registers expected schema types", () => {
   assert.deepEqual([...schemaTypeByName.keys()], [
     "blog",
     "blogPost",
+    "homePage",
     "author",
     "category",
     "blockContent",
@@ -19,6 +22,13 @@ test("registers expected schema types", () => {
     "table",
     "legacyComment",
     "seo",
+    "homeSection",
+    "homeLink",
+    "homeProofPoint",
+    "homeImageCard",
+    "homeHero",
+    "homeTestimonial",
+    "homeFaqItem",
   ]);
 });
 
@@ -86,4 +96,41 @@ test("blog post preview omits empty subtitle parts", () => {
       media: undefined,
     },
   );
+});
+
+test("homepage fields match storefront section order", () => {
+  assert.deepEqual(
+    homePage.fields.map((field) => field.name),
+    [
+      "title",
+      "slug",
+      "hero",
+      "productRange",
+      "newsletter",
+      "privateLabel",
+      "organicHerbs",
+      "supplyChain",
+      "certificationCoverage",
+      "supplyChainProtection",
+      "testimonials",
+      "teaJournal",
+      "contact",
+      "catalogueCta",
+      "faq",
+      "seo",
+    ],
+  );
+});
+
+test("SEO canonical validation accepts homepage and blog paths", () => {
+  assert.equal(isSiteRelativeContentPath("/"), true);
+  assert.equal(
+    isSiteRelativeContentPath("/blogs/teavision-blogs/example"),
+    true,
+  );
+  assert.match(
+    String(isSiteRelativeContentPath("https://example.com")),
+    /Use \/ for the homepage/,
+  );
+  assert.equal(isSiteRelativeContentPath(42), "Canonical path must be text.");
 });

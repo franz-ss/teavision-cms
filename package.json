@@ -9,8 +9,9 @@
     "build": "sanity build",
     "deploy": "sanity deploy",
     "schema:validate": "sanity schema validate",
-    "test": "node --import tsx --test scripts/migrate-shopify-blog/config.test.ts scripts/migrate-shopify-blog-to-sanity.test.ts schemaTypes/schemaTypes.test.ts",
-    "migrate:blog": "tsx scripts/migrate-shopify-blog-to-sanity.ts"
+    "test": "node --import tsx --test scripts/migrate-shopify-blog/config.test.ts scripts/migrate-shopify-blog-to-sanity.test.ts scripts/seed-home-page.test.ts schemaTypes/schemaTypes.test.ts",
+    "migrate:blog": "tsx scripts/migrate-shopify-blog-to-sanity.ts",
+    "seed:home": "tsx scripts/seed-home-page.ts"
   },
   "dependencies": {
     "@portabletext/block-tools": "^5.1.2",

@@ -2,12 +2,12 @@ import { defineField, defineType } from "sanity";
 
 import { typeIcons } from "../type-icons";
 
-function isSiteRelativeBlogPath(value: unknown): true | string {
+export function isSiteRelativeContentPath(value: unknown): true | string {
   if (value === undefined || value === null || value === "") return true;
   if (typeof value !== "string") return "Canonical path must be text.";
-  return value.startsWith("/blogs/")
+  return value === "/" || value.startsWith("/blogs/")
     ? true
-    : "Use a site-relative blog path such as /blogs/teavision-blogs/article.";
+    : "Use / for the homepage or a site-relative blog path such as /blogs/teavision-blogs/article.";
 }
 
 export const seo = defineType({
@@ -43,7 +43,7 @@ export const seo = defineType({
       name: "canonicalPath",
       title: "Canonical path",
       type: "string",
-      validation: (Rule) => Rule.custom(isSiteRelativeBlogPath),
+      validation: (Rule) => Rule.custom(isSiteRelativeContentPath),
     }),
     defineField({
       name: "ogImage",
