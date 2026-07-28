@@ -102,7 +102,7 @@ test("runSeedHomePage converts local images into Sanity image references", async
 
   assert.equal(
     hero?.image?.image?.asset?._ref,
-    "asset-homepage-hero-tea-harvest-lcp.avif",
+    "asset-homepage-hero-tea-harvest.png",
   );
   assert.equal(hero?.trustMarks?.image?.asset?._ref, "asset-homepage-trust-marks.webp");
 });

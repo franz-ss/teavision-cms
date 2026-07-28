@@ -123,10 +123,10 @@ export const HOME_PAGE_SEED: SeedHomePage = {
       href: "/collections",
     },
     image: {
-      src: "/images/homepage/homepage-hero-tea-harvest-lcp.avif",
-      alt: "Tea harvest landscape",
+      src: "/images/homepage/homepage-hero-tea-harvest.png",
+      alt: "Loose-leaf green tea with a black teapot and cups",
       width: 1440,
-      height: 810,
+      height: 650,
     },
     trustMarks: {
       src: "/images/homepage/homepage-trust-marks.webp",
