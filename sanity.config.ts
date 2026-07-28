@@ -9,8 +9,8 @@ const dataset = process.env.SANITY_STUDIO_DATASET ?? "production";
 const singletonTypes = new Set(["homePage"]);
 
 export default defineConfig({
-  name: "teavision-cms",
-  title: "Teavision CMS",
+  name: "teavision",
+  title: "Teavision",
   projectId: projectId ?? "replace-with-project-id",
   dataset,
   plugins: [
